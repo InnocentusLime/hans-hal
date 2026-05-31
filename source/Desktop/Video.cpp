@@ -11,11 +11,6 @@ extern "C"
 	#include "raylib.h"
 }
 
-static std::map<Hall::CTType, int> ctSizes{ {Hall::NONE, 0}, {Hall::BIT_1, 1}, {Hall::BIT_2, 2}, {Hall::BIT_4, 4}, {Hall::BIT_8, 8}, {Hall::BIT_16, 16} };
-static std::map<int, unsigned short> ctMasks{ {Hall::NONE, 0}, {Hall::BIT_1, 0b1}, {Hall::BIT_2, 0b11}, {Hall::BIT_4, 0b1111}, {Hall::BIT_8, 0b11111111}, {Hall::BIT_16, 0b1111111111111111} };
-
-std::map<Hall::Color*, Hall::Color*> ctResolution; //Maps a color table to a buffer with its resolved ct
-Hall::Color Hall::colorTable[2048];
 uint32_t* framebuffer;
 
 Hall::Color* 		IMAGE_START;
@@ -148,70 +143,8 @@ void Hall::SetRectangle(signed x, signed y, signed width, signed height)
 	EXCERPT_HEIGHT = height;
 }
 
-void CreateFromColorTable_COLOR(Hall::Color* buffer)
-{
-	Hall::Color* tempImage = buffer;
-	::Image image;
-	image.data = tempImage;
-	image.width = EXCERPT_WIDTH;
-	image.height = EXCERPT_HEIGHT;
-	image.mipmaps = 1;
-	image.format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1;
-	
-	int j = 16 - ctSizes[COLOR_TABLE_TYPE];
-	unsigned short index;
-	for(int i = 0; i < EXCERPT_WIDTH * EXCERPT_HEIGHT; i++)
-	{
-		index = (DRAW_COLOR >> j) && ctMasks[COLOR_TABLE_TYPE];
-		tempImage[i] = Hall::colorTable[(std::uintptr_t)COLOR_TABLE_OFFSET + index];
-		j -= ctSizes[COLOR_TABLE_TYPE];
-		if(j < 0) 
-		{
-			j = 16 - ctSizes[COLOR_TABLE_TYPE];
-		}
-	}
-}
-
-void CreateFromColorTable_MEMORY(Hall::Color* buffer)
-{
-	Hall::IndexContainer* containers = (Hall::IndexContainer*)IMAGE_START;
-	Hall::Color* tempImage = buffer;
-
-	int j = 32 - ctSizes[COLOR_TABLE_TYPE];
-	int k = 0;
-	Hall::IndexContainer indexContainer = containers[k];
-	unsigned short index;
-	for(int i = 0; i < EXCERPT_WIDTH * EXCERPT_HEIGHT; i++)
-	{
-		index = (indexContainer >> j) & ctMasks[COLOR_TABLE_TYPE];
-		Hall::Color color = Hall::colorTable[(std::uintptr_t)COLOR_TABLE_OFFSET + index];
-		tempImage[i] = color;
-		j -= ctSizes[COLOR_TABLE_TYPE];
-		if(j < 0) 
-		{
-			j = 32 - ctSizes[COLOR_TABLE_TYPE];
-			k++;
-			indexContainer = containers[k];
-		}
-	}
-	::Image image;
-	image.data = tempImage;
-	image.width = EXCERPT_WIDTH;
-	image.height = EXCERPT_HEIGHT;
-	image.mipmaps = 1;
-	image.format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1;
-}
-
 void Hall::Draw()
 {
-	float width = IMAGE_FLIP_X ? -EXCERPT_WIDTH : EXCERPT_WIDTH;
-	float height = IMAGE_FLIP_Y ? -EXCERPT_HEIGHT : EXCERPT_HEIGHT;
-	float scale_x = IMAGE_SCALE_X < 0 ? (1 / (float)-IMAGE_SCALE_X) : IMAGE_SCALE_X;
-	float scale_y = IMAGE_SCALE_Y < 0 ? (1 / (float)-IMAGE_SCALE_Y) : IMAGE_SCALE_Y;
-	float dest_width = EXCERPT_WIDTH * scale_x;
-	float dest_height = EXCERPT_HEIGHT * scale_y;
-	::Vector2 origin = {0, 0};
-
 	CpyConfig cfg = {
 		.startX = SCREEN_X,
 		.startY = SCREEN_Y,
@@ -227,53 +160,58 @@ void Hall::Draw()
 		.imgHeight = IMAGE_HEIGHT,
 	};
 
-	if (COLOR_TABLE_TYPE == NONE && DRAW_COLOR_SOURCE == COLOR)
-	{
+	if (DRAW_COLOR_SOURCE == COLOR) {
 		cfg.imgWidth = SCREEN_WIDTH;
 		cfg.imgHeight = SCREEN_HEIGHT;
-		CpyToFramebuffer(&cfg, [](int idx) { return DRAW_COLOR; });
-	}
-	else
-	{
-		if(COLOR_TABLE_TYPE != NONE && DRAW_COLOR_SOURCE == COLOR)
-		{
-			if (!ctResolution.count(IMAGE_START))
-			{
-				Hall::Color* imageBuffer = (Hall::Color*)malloc(sizeof(Hall::Color) * EXCERPT_WIDTH * EXCERPT_HEIGHT);
-				ctResolution[IMAGE_START] = imageBuffer;
-				CreateFromColorTable_COLOR(ctResolution[IMAGE_START]);
-				//AddImage(ctResolution[IMAGE_START], width, height);
-			}
-			else
-			{
-				CreateFromColorTable_COLOR(ctResolution[IMAGE_START]);
-				//Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
-			}
+		Color draw_color;
+		switch (COLOR_TABLE_TYPE) {
+		case NONE:   draw_color = DRAW_COLOR; break;
+		case BIT_1:  draw_color = COLOR_TABLE_OFFSET[DRAW_COLOR & 0x0001]; break;
+		case BIT_2:  draw_color = COLOR_TABLE_OFFSET[DRAW_COLOR & 0x0003]; break;
+		case BIT_4:  draw_color = COLOR_TABLE_OFFSET[DRAW_COLOR & 0x000F]; break;
+		case BIT_8:  draw_color = COLOR_TABLE_OFFSET[DRAW_COLOR & 0x00FF]; break;
+		case BIT_16: draw_color = COLOR_TABLE_OFFSET[DRAW_COLOR & 0xFFFF]; break;
+		default: assert(false);
 		}
-		else if(COLOR_TABLE_TYPE != NONE && DRAW_COLOR_SOURCE == MEMORY)
-		{
-			if (!ctResolution.count(IMAGE_START))
-			{
-				Hall::Color* imageBuffer = (Hall::Color*)malloc(sizeof(Hall::Color) * EXCERPT_WIDTH * EXCERPT_HEIGHT);
-				ctResolution[IMAGE_START] = imageBuffer;
-				CreateFromColorTable_MEMORY(ctResolution[IMAGE_START]);
-				//AddImage(ctResolution[IMAGE_START], width, height);
-			}
-			else
-			{
-				CreateFromColorTable_MEMORY(ctResolution[IMAGE_START]);
-				//Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
-			}
-			//TextureID textureID{ ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT };
-			//texture = textures[textureID];
-		}
-		else if(COLOR_TABLE_TYPE == NONE && DRAW_COLOR_SOURCE == MEMORY)
-		{
-			CpyToFramebuffer(&cfg, [](int idx) { return IMAGE_START[idx]; });
-		}
+		CpyToFramebuffer(&cfg, [=](int idx) { return draw_color; });
+		return;
 	}
 
-
+	assert(DRAW_COLOR_SOURCE == MEMORY);
+	uint8_t* p = (uint8_t*)IMAGE_START;
+	switch (COLOR_TABLE_TYPE) {
+	case NONE:
+		CpyToFramebuffer(&cfg, [](int idx) { return IMAGE_START[idx]; });
+		break;
+	case BIT_1:
+		CpyToFramebuffer(&cfg, [](int idx) {
+			int table_index = idx / 16;
+			int local_index = idx % 16;
+			return COLOR_TABLE_OFFSET[(IMAGE_START[table_index] >> local_index) & 0x0001];
+			});
+		break;
+	case BIT_2:
+		CpyToFramebuffer(&cfg, [](int idx) {
+			int table_index = idx / 8;
+			int local_index = idx % 8;
+			return COLOR_TABLE_OFFSET[(IMAGE_START[table_index] >> (local_index * 2)) & 0x0003];
+			});
+		break;
+	case BIT_4:
+		CpyToFramebuffer(&cfg, [](int idx) {
+			int table_index = idx / 4;
+			int local_index = idx % 4;
+			return COLOR_TABLE_OFFSET[(IMAGE_START[table_index] >> (local_index * 4)) & 0x000F];
+		});
+		break;
+	case BIT_8:
+		CpyToFramebuffer(&cfg, [=](int idx) { return COLOR_TABLE_OFFSET[p[idx]]; });
+		break;
+	case BIT_16:
+		CpyToFramebuffer(&cfg, [](int idx) { return COLOR_TABLE_OFFSET[IMAGE_START[idx] & 0xFFFF]; });
+		break;
+	default: assert(false);
+	}
 }
 
 static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb) {
