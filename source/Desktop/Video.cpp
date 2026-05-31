@@ -11,7 +11,7 @@ extern "C"
 	#include "raylib.h"
 }
 
-uint32_t* framebuffer;
+Hall::Color* framebuffer;
 
 Hall::Color* 		IMAGE_START;
 short 				IMAGE_X;
@@ -236,12 +236,7 @@ static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb)
 			src_x = std::min(src_x, cfg->imgWidth - 1);
 			src_y = std::min(src_y, cfg->imgHeight - 1);
 
-			uint16_t c = cb(src_y * cfg->imgWidth + src_x);
-			unsigned char red = ((c >> 11) & 0b11111) << 3;
-			unsigned char green = ((c >> 6) & 0b11111) << 3;
-			unsigned char blue = ((c >> 1) & 0b11111) << 3;
-			unsigned char alpha = (c & 0b1) * 255;
-			uint32_t fin = red | (green << 8) | (blue << 16) | (alpha << 24);
+			Hall::Color c = cb(src_y * cfg->imgWidth + src_x);
 
 			int dst_x = cfg->startX + (cfg->flipX ? ((cfg->imgRectW - 1) - local_dst_x) : local_dst_x);
 			int dst_y = cfg->startY + (cfg->flipY ? ((cfg->imgRectH - 1) - local_dst_y) : local_dst_y);
@@ -249,7 +244,7 @@ static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb)
 			dst_y = std::max(0, std::min(dst_y, Hall::SCREEN_HEIGHT-1));
 			assert(dst_x < Hall::SCREEN_WIDTH);
 			assert(dst_y < Hall::SCREEN_HEIGHT);
-			framebuffer[dst_y * Hall::SCREEN_WIDTH + dst_x] = fin;
+			framebuffer[dst_y * Hall::SCREEN_WIDTH + dst_x] = c;
 		}
 	}
 }

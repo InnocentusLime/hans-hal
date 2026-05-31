@@ -36,7 +36,7 @@ extern "C"
 
 extern ::Texture2D screen;
 extern ::Camera2D camera;
-extern uint32_t* framebuffer;
+extern Hall::Color* framebuffer;
 
 extern bool startPlayingOnFrame[8];
 
@@ -46,16 +46,16 @@ void Hall::Init()
 
 	::SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 	::InitWindow(800, 480, "wueHans Desktop Simulatior 2025");
-	framebuffer = new uint32_t[SCREEN_WIDTH * SCREEN_HEIGHT];
+	framebuffer = new Color[SCREEN_WIDTH * SCREEN_HEIGHT];
 	for (int i = 0; i < SCREEN_WIDTH * SCREEN_HEIGHT; i++) {
-		framebuffer[i] = 0xFF00FFFF;
+		framebuffer[i] = 0xF83F;
 	}
 	::Image img = {
 		.data = framebuffer,
 		.width = SCREEN_WIDTH,
 		.height = SCREEN_HEIGHT,
 		.mipmaps = 1,
-		.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+		.format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1,
 	};
 	screen = ::LoadTextureFromImage(img);
 	camera.offset = { 0, 0 };
