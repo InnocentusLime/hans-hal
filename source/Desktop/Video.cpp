@@ -3,44 +3,20 @@
 #include <cstdlib>
 #include <unordered_map>
 #include <cstdint>
+#include <iostream>
+#include <functional>
+#include <cassert>
 extern "C" 
 {
 	#include "raylib.h"
 }
 
-struct TextureID
-{
-	Hall::Color* color;
-	unsigned short imageWidth;
-	unsigned short imageHeight;
-
-	bool operator==(const TextureID& other) const
-	{
-		return color == other.color && imageWidth == other.imageWidth && imageHeight == other.imageHeight;
-	}
-};
-
-template<>
-struct std::hash<TextureID>
-{
-	std::size_t operator()(const TextureID& textureID) const
-	{
-		std::size_t h1 = std::hash<Hall::Color*>{}(textureID.color);
-		std::size_t h2 = std::hash<short>{}(textureID.imageWidth);
-		std::size_t h3 = std::hash<short>{}(textureID.imageHeight);
-		std::size_t h = h1 ^ (h2 << 1);
-		h = h ^ (h3 << 1);
-		return h;
-	}
-};
-
-
 static std::map<Hall::CTType, int> ctSizes{ {Hall::NONE, 0}, {Hall::BIT_1, 1}, {Hall::BIT_2, 2}, {Hall::BIT_4, 4}, {Hall::BIT_8, 8}, {Hall::BIT_16, 16} };
 static std::map<int, unsigned short> ctMasks{ {Hall::NONE, 0}, {Hall::BIT_1, 0b1}, {Hall::BIT_2, 0b11}, {Hall::BIT_4, 0b1111}, {Hall::BIT_8, 0b11111111}, {Hall::BIT_16, 0b1111111111111111} };
 
-std::unordered_map<TextureID, ::Texture2D> textures;
 std::map<Hall::Color*, Hall::Color*> ctResolution; //Maps a color table to a buffer with its resolved ct
 Hall::Color Hall::colorTable[2048];
+uint32_t* framebuffer;
 
 Hall::Color* 		IMAGE_START;
 short 				IMAGE_X;
@@ -67,27 +43,33 @@ bool 				COMMAND_SWAP_BUFFERS;
 bool 				VSYNC_BUFFER_SWAP;
 
 unsigned short IMAGE_HEIGHT; //This only matters for making the textureID less likely to fail
-::RenderTexture2D screen;
+::Texture2D screen;
 ::Camera2D camera;
 
-static void AddImage(Hall::Color* data, short imageWidth, short imageHeight)
-{
-	TextureID textureID{ data, (unsigned short)imageWidth, (unsigned short)imageHeight };
-	if(textures.count(textureID)) return;
-	::Image image;
-	image.data = data;
-	image.width = imageWidth;
-	image.height = imageHeight;
-	image.mipmaps = 1;
-	image.format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1;
-	Texture2D texture = ::LoadTextureFromImage(image);
+struct CpyConfig {
+	/* Destination configuration */
 
-	textures[textureID] = texture;
-}
+	int startX; 
+	int startY;
+	bool flipX;
+	bool flipY;
+	int scaleX;
+	int scaleY;
+
+	/* Source configuration */
+
+	int imgOffX; 
+	int imgOffY; 
+	int imgRectW; 
+	int imgRectH; 
+	int imgWidth; 
+	int imgHeight;
+};
+
+static void CpyToFramebuffer(CpyConfig *cfg, std::function<Hall::Color(int)> cb);
 
 void Hall::SetImage(const Color* image, unsigned short imageWidth, unsigned short imageHeight)
 {
-	AddImage((Color*)image, imageWidth, imageHeight);
 	IMAGE_START = (Color*)image;
 	IMAGE_WIDTH = imageWidth;
 	IMAGE_HEIGHT = imageHeight;
@@ -95,8 +77,6 @@ void Hall::SetImage(const Color* image, unsigned short imageWidth, unsigned shor
 
 void Hall::SetImage(const IndexContainer* image, unsigned short imageWidth, unsigned short imageHeight)
 {
-	//This is ugly code, but it represents the hardware
-	AddImage((Color*)image, imageWidth, imageHeight);
 	IMAGE_START = (Color*)image;
 	IMAGE_WIDTH = imageWidth;
 	IMAGE_HEIGHT = imageHeight;
@@ -231,22 +211,30 @@ void Hall::Draw()
 	float dest_width = EXCERPT_WIDTH * scale_x;
 	float dest_height = EXCERPT_HEIGHT * scale_y;
 	::Vector2 origin = {0, 0};
-	::Color color = {255, 255, 255, 255};
+
+	CpyConfig cfg = {
+		.startX = SCREEN_X,
+		.startY = SCREEN_Y,
+		.flipX = IMAGE_FLIP_X,
+		.flipY = IMAGE_FLIP_Y,
+		.scaleX = IMAGE_SCALE_X,
+		.scaleY = IMAGE_SCALE_Y,
+		.imgOffX = IMAGE_X,
+		.imgOffY = IMAGE_Y,
+		.imgRectW = EXCERPT_WIDTH,
+		.imgRectH = EXCERPT_HEIGHT,
+		.imgWidth = IMAGE_WIDTH,
+		.imgHeight = IMAGE_HEIGHT,
+	};
 
 	if (COLOR_TABLE_TYPE == NONE && DRAW_COLOR_SOURCE == COLOR)
 	{
-		unsigned char red = ((DRAW_COLOR >> 11) & 0b11111) << 3;
-		unsigned char green = ((DRAW_COLOR >> 6) & 0b11111) << 3;
-		unsigned char blue = ((DRAW_COLOR >> 1) & 0b11111) << 3;
-		unsigned char alpha = (DRAW_COLOR & 0b1)* 255;
-		color = {red, green, blue, alpha};
-
-		::DrawRectangle(SCREEN_X, SCREEN_Y, dest_width, dest_height, color);
+		cfg.imgWidth = SCREEN_WIDTH;
+		cfg.imgHeight = SCREEN_HEIGHT;
+		CpyToFramebuffer(&cfg, [](int idx) { return DRAW_COLOR; });
 	}
 	else
 	{
-		Texture2D texture{ 0 };
-		Image image{ 0 };
 		if(COLOR_TABLE_TYPE != NONE && DRAW_COLOR_SOURCE == COLOR)
 		{
 			if (!ctResolution.count(IMAGE_START))
@@ -254,12 +242,12 @@ void Hall::Draw()
 				Hall::Color* imageBuffer = (Hall::Color*)malloc(sizeof(Hall::Color) * EXCERPT_WIDTH * EXCERPT_HEIGHT);
 				ctResolution[IMAGE_START] = imageBuffer;
 				CreateFromColorTable_COLOR(ctResolution[IMAGE_START]);
-				AddImage(ctResolution[IMAGE_START], width, height);
+				//AddImage(ctResolution[IMAGE_START], width, height);
 			}
 			else
 			{
 				CreateFromColorTable_COLOR(ctResolution[IMAGE_START]);
-				Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
+				//Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
 			}
 		}
 		else if(COLOR_TABLE_TYPE != NONE && DRAW_COLOR_SOURCE == MEMORY)
@@ -269,37 +257,66 @@ void Hall::Draw()
 				Hall::Color* imageBuffer = (Hall::Color*)malloc(sizeof(Hall::Color) * EXCERPT_WIDTH * EXCERPT_HEIGHT);
 				ctResolution[IMAGE_START] = imageBuffer;
 				CreateFromColorTable_MEMORY(ctResolution[IMAGE_START]);
-				AddImage(ctResolution[IMAGE_START], width, height);
+				//AddImage(ctResolution[IMAGE_START], width, height);
 			}
 			else
 			{
 				CreateFromColorTable_MEMORY(ctResolution[IMAGE_START]);
-				Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
+				//Hall::UpdateRaylibTexture(ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT);
 			}
-			TextureID textureID{ ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT };
-			texture = textures[textureID];
+			//TextureID textureID{ ctResolution[IMAGE_START], IMAGE_WIDTH, IMAGE_HEIGHT };
+			//texture = textures[textureID];
 		}
 		else if(COLOR_TABLE_TYPE == NONE && DRAW_COLOR_SOURCE == MEMORY)
 		{
-			TextureID textureID{ IMAGE_START, IMAGE_WIDTH, IMAGE_HEIGHT };
-			texture = textures[textureID];
+			CpyToFramebuffer(&cfg, [](int idx) { return IMAGE_START[idx]; });
 		}
-
-		::DrawTexturePro(texture, 
-		{ (float)IMAGE_X, (float)IMAGE_Y, width, height }, 
-		{ (float)SCREEN_X, (float)SCREEN_Y, dest_width, dest_height },
-		origin, 0, color);
 	}
 
 
 }
 
-#ifdef DESKTOP
-void Hall::UpdateRaylibTexture(const Color* image, short width, short height)
-{
-	::UpdateTexture(textures[TextureID{(Color*)image, (unsigned short)width, (unsigned short)height}], image);
+static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb) {
+	assert(cfg->imgOffX >= 0);
+	assert(cfg->imgOffY >= 0);
+	assert(cfg->imgWidth > 0);
+	assert(cfg->imgHeight > 0);
+	assert(cfg->imgRectW > 0);
+	assert(cfg->imgRectH > 0);
+
+	assert(cfg->imgOffX + cfg->imgRectW <= cfg->imgWidth);
+	assert(cfg->imgOffY + cfg->imgRectH <= cfg->imgHeight);
+
+	int dstW = cfg->scaleX >= 0 ? (cfg->imgRectW * cfg->scaleX) : (cfg->imgRectW / (-cfg->scaleX));
+	int dstH = cfg->scaleY >= 0 ? (cfg->imgRectH * cfg->scaleY) : (cfg->imgRectH / (-cfg->scaleY));
+	for (int local_dst_x = 0; local_dst_x < dstW; local_dst_x++)
+	{
+		for (int local_dst_y = 0; local_dst_y < dstH; local_dst_y++)
+		{
+			int src_x = cfg->imgOffX + (cfg->scaleX > 0 ? (local_dst_x / cfg->scaleX) : (local_dst_x * (-cfg->scaleX)));
+			int src_y = cfg->imgOffY + (cfg->scaleY > 0 ? (local_dst_y / cfg->scaleY) : (local_dst_y * (-cfg->scaleY)));
+			src_x = std::min(src_x, cfg->imgWidth - 1);
+			src_y = std::min(src_y, cfg->imgHeight - 1);
+
+			uint16_t c = cb(src_y * cfg->imgWidth + src_x);
+			unsigned char red = ((c >> 11) & 0b11111) << 3;
+			unsigned char green = ((c >> 6) & 0b11111) << 3;
+			unsigned char blue = ((c >> 1) & 0b11111) << 3;
+			unsigned char alpha = (c & 0b1) * 255;
+			uint32_t fin = red | (green << 8) | (blue << 16) | (alpha << 24);
+
+			int dst_x = cfg->startX + (cfg->flipX ? ((cfg->imgRectW - 1) - local_dst_x) : local_dst_x);
+			int dst_y = cfg->startY + (cfg->flipY ? ((cfg->imgRectH - 1) - local_dst_y) : local_dst_y);
+			dst_x = std::max(0, std::min(dst_x, Hall::SCREEN_WIDTH-1));
+			dst_y = std::max(0, std::min(dst_y, Hall::SCREEN_HEIGHT-1));
+			assert(dst_x < Hall::SCREEN_WIDTH);
+			assert(dst_y < Hall::SCREEN_HEIGHT);
+			framebuffer[dst_y * Hall::SCREEN_WIDTH + dst_x] = fin;
+		}
+	}
 }
 
+#ifdef DESKTOP
 void Hall::RaylibSetTargetFramerate(int targetfps)
 {
 	::SetTargetFPS(targetfps);
@@ -309,7 +326,6 @@ void Hall::RaylibSetTargetFramerate(int targetfps)
 
 void Hall::Draw(const unsigned short* data, unsigned short xOffset, unsigned short yOffset, unsigned short screenX, unsigned short screenY, unsigned short width, unsigned short height, unsigned short dataWidth)
 {
-	AddImage((Color*)data, dataWidth, 480); //This could cause the program on windows to cause a memory access violation
 	SetColorSource(Hall::MEMORY);
 	SetScale(1, 1);
 	SetFlip(false, false);
@@ -400,16 +416,12 @@ void _UpdateAudio(float frameTime);
 
 void Hall::SetCommandSwapBuffers()
 {
-	::EndMode2D();
-	::EndTextureMode();
+	::UpdateTexture(screen, framebuffer);
 	::BeginDrawing();
-	::DrawTexturePro(screen.texture, { 0, 0, (float)screen.texture.width, (float)-screen.texture.height}, { 0, 0, (float)::GetScreenWidth(), (float)::GetScreenHeight()}, {0, 0}, 0, ::Color{255, 255, 255, 255});
+	::DrawTexturePro(screen, { 0, 0, (float)screen.width, (float)screen.height}, { 0, 0, (float)::GetScreenWidth(), (float)::GetScreenHeight()}, {0, 0}, 0, ::Color{255, 255, 255, 255});
 	::EndDrawing();
 
 	_UpdateAudio(GetFrameTime());
-
-	::BeginTextureMode(screen);
-	::BeginMode2D(camera);
 }
 
 bool Hall::GetIsGPUBusy()
