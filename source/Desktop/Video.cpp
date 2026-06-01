@@ -208,7 +208,7 @@ void Hall::Draw()
 		CpyToFramebuffer(&cfg, [=](int idx) { return COLOR_TABLE_OFFSET[p[idx]]; });
 		break;
 	case BIT_16:
-		CpyToFramebuffer(&cfg, [](int idx) { return COLOR_TABLE_OFFSET[IMAGE_START[idx] & 0xFFFF]; });
+		CpyToFramebuffer(&cfg, [](int idx) { return COLOR_TABLE_OFFSET[IMAGE_START[idx]]; });
 		break;
 	default: assert(false);
 	}
