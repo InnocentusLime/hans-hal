@@ -227,9 +227,9 @@ static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb)
 
 	int dstW = cfg->scaleX >= 0 ? (cfg->imgRectW * cfg->scaleX) : (cfg->imgRectW / (-cfg->scaleX));
 	int dstH = cfg->scaleY >= 0 ? (cfg->imgRectH * cfg->scaleY) : (cfg->imgRectH / (-cfg->scaleY));
-	for (int local_dst_x = 0; local_dst_x < dstW; local_dst_x++)
+	for (int local_dst_y = 0; local_dst_y < dstH; local_dst_y++)
 	{
-		for (int local_dst_y = 0; local_dst_y < dstH; local_dst_y++)
+		for (int local_dst_x = 0; local_dst_x < dstW; local_dst_x++)
 		{
 			int src_x = cfg->imgOffX + (cfg->scaleX > 0 ? (local_dst_x / cfg->scaleX) : (local_dst_x * (-cfg->scaleX)));
 			int src_y = cfg->imgOffY + (cfg->scaleY > 0 ? (local_dst_y / cfg->scaleY) : (local_dst_y * (-cfg->scaleY)));
