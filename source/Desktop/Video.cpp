@@ -350,6 +350,7 @@ void Hall::SetCommandSwapBuffers()
 {
 	::UpdateTexture(screen, framebuffer);
 	::BeginDrawing();
+	::ClearBackground(::BLACK);
 	::DrawTexturePro(screen, { 0, 0, (float)screen.width, (float)screen.height}, { 0, 0, (float)::GetScreenWidth(), (float)::GetScreenHeight()}, {0, 0}, 0, ::Color{255, 255, 255, 255});
 	::EndDrawing();
 
