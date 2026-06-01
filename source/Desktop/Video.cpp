@@ -4,7 +4,6 @@
 #include <unordered_map>
 #include <cstdint>
 #include <iostream>
-#include <functional>
 #include <cassert>
 extern "C" 
 {
@@ -61,7 +60,7 @@ struct CpyConfig {
 	int imgHeight;
 };
 
-static void CpyToFramebuffer(CpyConfig *cfg, std::function<Hall::Color(int)> cb);
+template<class F> void CpyToFramebuffer(CpyConfig *cfg, F cb);
 
 void Hall::SetImage(const Color* image, unsigned short imageWidth, unsigned short imageHeight)
 {
@@ -214,7 +213,7 @@ void Hall::Draw()
 	}
 }
 
-static void CpyToFramebuffer(CpyConfig* cfg, std::function<Hall::Color(int)> cb) {
+template<class F> void CpyToFramebuffer(CpyConfig* cfg, F cb) {
 	assert(cfg->imgOffX >= 0);
 	assert(cfg->imgOffY >= 0);
 	assert(cfg->imgWidth > 0);
