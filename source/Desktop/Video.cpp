@@ -236,6 +236,9 @@ template<class F> void CpyToFramebuffer(CpyConfig* cfg, F cb) {
 			src_y = std::min(src_y, cfg->imgHeight - 1);
 
 			Hall::Color c = cb(src_y * cfg->imgWidth + src_x);
+			if (!(c & 0x1)) {
+				continue;
+			}
 
 			int dst_x = cfg->startX + (cfg->flipX ? ((cfg->imgRectW - 1) - local_dst_x) : local_dst_x);
 			int dst_y = cfg->startY + (cfg->flipY ? ((cfg->imgRectH - 1) - local_dst_y) : local_dst_y);
